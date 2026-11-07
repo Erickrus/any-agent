@@ -430,7 +430,11 @@ async def run_device(config: dict, args):
     # Device HTTP handlers: run local agents on behalf of the hub.
     async def on_prompt(agent: str, cwd: str, text: str, user_id: str) -> dict:
         # Bind a synthetic per-request user so DeviceManager routes to the right agent.
-        devices.set_user_binding(f"hub:{user_id}", device=agent, cwd=cwd or None)
+        bind_err = devices.set_user_binding(f"hub:{user_id}", device=agent, cwd=cwd or None)
+        if bind_err is not None:
+            # Binding failed (e.g. cwd missing on this device). Surface the error
+            # instead of silently running against the user's default binding.
+            return {"text": "", "error": bind_err}
         resp = await devices.send_prompt(f"hub:{user_id}", text)
         clean, media = parse_sendfile(resp.text or "")
         # Relay any media files back to the hub (which owns WeChat).
@@ -444,7 +448,11 @@ async def run_device(config: dict, args):
         return {"text": clean, "error": resp.error}
 
     async def on_command(agent: str, cwd: str, text: str) -> dict:
-        devices.set_user_binding(f"hub:cmd", device=agent, cwd=cwd or None)
+        bind_err = devices.set_user_binding(f"hub:cmd", device=agent, cwd=cwd or None)
+        if bind_err is not None:
+            # Binding failed; surface the error instead of running the command
+            # against the default binding.
+            return {"result": bind_err}
         result = await devices.handle_command("hub:cmd", text)
         return {"result": result}
 
